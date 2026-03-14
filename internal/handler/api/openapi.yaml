@@ -1,0 +1,655 @@
+openapi: "3.0.3"
+
+info:
+  title: API Códigos Postales México
+  description: |
+    REST API con el catálogo oficial de códigos postales del Servicio Postal Mexicano (SEPOMEX).
+
+    ## Características
+    - **157,813 asentamientos** de los 32 estados de la República Mexicana
+    - Búsqueda por código postal, estado, municipio, ciudad o texto libre
+    - Respuestas paginadas con metadatos
+    - Recarga del catálogo **sin downtime** — solo sube el nuevo XML y llama al endpoint de reload
+
+    ## Actualizar el catálogo
+    Descarga el ZIP de SEPOMEX, extráelo donde quieras y llama a:
+    ```
+    POST /v1/admin/reload
+    {"ruta": "/ruta/al/nuevo/CPdescarga.xml"}
+    ```
+
+    ## Formato de respuesta
+    Todas las respuestas siguen el mismo envelope:
+    ```json
+    {
+      "data": [...],
+      "meta": { "total": 433, "limit": 20, "offset": 0 }
+    }
+    ```
+    Los errores retornan:
+    ```json
+    {
+      "error": { "code": "NOT_FOUND", "message": "Código postal no encontrado" }
+    }
+    ```
+  version: "1.0.0"
+  contact:
+    name: API Códigos Postales MX
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:8080
+    description: Local
+
+tags:
+  - name: Health
+    description: Estado del servidor
+  - name: Catálogos
+    description: Listas de estados, municipios y ciudades
+  - name: Búsqueda
+    description: Consulta de asentamientos por distintos criterios
+  - name: Admin
+    description: Operaciones de administración
+
+paths:
+
+  /health:
+    get:
+      tags: [Health]
+      summary: Estado del servidor
+      description: Retorna el estado del servidor y cuántos registros están cargados en memoria.
+      operationId: health
+      responses:
+        "200":
+          description: Servidor operando correctamente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  total_registros:
+                    type: integer
+                    example: 157813
+                  cargado_en:
+                    type: string
+                    format: date-time
+
+  /v1/stats:
+    get:
+      tags: [Health]
+      summary: Estadísticas del dataset
+      description: Retorna el total de registros, estados, municipios y ciudades del catálogo cargado.
+      operationId: getStats
+      responses:
+        "200":
+          description: Estadísticas del catálogo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatsEnvelope"
+
+  /v1/states:
+    get:
+      tags: [Catálogos]
+      summary: Lista de estados
+      description: Retorna los 32 estados de la República Mexicana ordenados alfabéticamente.
+      operationId: listStates
+      responses:
+        "200":
+          description: Lista de estados
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: string
+                          example: Jalisco
+              example:
+                data:
+                  - Aguascalientes
+                  - Baja California
+                  - Ciudad de México
+                  - Jalisco
+                meta:
+                  total: 32
+
+  /v1/municipalities:
+    get:
+      tags: [Catálogos]
+      summary: Municipios de un estado
+      description: Lista todos los municipios de un estado, ordenados alfabéticamente.
+      operationId: listMunicipalities
+      parameters:
+        - $ref: "#/components/parameters/EstadoQuery"
+      responses:
+        "200":
+          description: Lista de municipios
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: string
+              example:
+                data:
+                  - Guadalajara
+                  - Tlaquepaque
+                  - Tonalá
+                  - Zapopan
+                meta:
+                  total: 125
+        "400":
+          $ref: "#/components/responses/MissingParam"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/cities:
+    get:
+      tags: [Catálogos]
+      summary: Ciudades de un estado
+      description: Lista todas las ciudades de un estado, ordenadas alfabéticamente.
+      operationId: listCities
+      parameters:
+        - $ref: "#/components/parameters/EstadoQuery"
+      responses:
+        "200":
+          description: Lista de ciudades
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: string
+        "400":
+          $ref: "#/components/responses/MissingParam"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/zip/{codigo}:
+    get:
+      tags: [Búsqueda]
+      summary: Asentamientos por código postal
+      description: |
+        Retorna todos los asentamientos que pertenecen a un código postal.
+        Un mismo CP puede tener múltiples colonias o asentamientos.
+      operationId: getByZip
+      parameters:
+        - name: codigo
+          in: path
+          required: true
+          description: Código postal de 5 dígitos
+          schema:
+            type: string
+            pattern: "^[0-9]{5}$"
+            example: "06600"
+      responses:
+        "200":
+          description: Asentamientos encontrados
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Settlement"
+              example:
+                data:
+                  - codigo_postal: "06600"
+                    asentamiento: Juárez
+                    tipo_asentamiento: Colonia
+                    municipio: Cuauhtémoc
+                    estado: Ciudad de México
+                    ciudad: Ciudad de México
+                    zona: Urbano
+                    codigo_estado: "09"
+                    codigo_municipio: "015"
+                    codigo_ciudad: "06"
+                meta:
+                  total: 1
+        "400":
+          $ref: "#/components/responses/InvalidZip"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/state/{estado}:
+    get:
+      tags: [Búsqueda]
+      summary: Asentamientos por estado
+      description: |
+        Retorna todos los asentamientos de un estado. La búsqueda es **case-insensitive**
+        y tolera acentos (p.ej. `jalisco` y `Jalisco` son equivalentes).
+        Resultado paginado.
+      operationId: getByState
+      parameters:
+        - $ref: "#/components/parameters/EstadoPath"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Asentamientos del estado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementsEnvelope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/municipality:
+    get:
+      tags: [Búsqueda]
+      summary: Asentamientos por municipio
+      description: Retorna los asentamientos de un municipio dentro de un estado. Resultado paginado.
+      operationId: getByMunicipality
+      parameters:
+        - $ref: "#/components/parameters/EstadoQuery"
+        - name: municipio
+          in: query
+          required: true
+          description: Nombre del municipio
+          schema:
+            type: string
+            example: Guadalajara
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Asentamientos del municipio
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementsEnvelope"
+        "400":
+          $ref: "#/components/responses/MissingParam"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/city:
+    get:
+      tags: [Búsqueda]
+      summary: Asentamientos por ciudad
+      description: Retorna los asentamientos de una ciudad dentro de un estado. Resultado paginado.
+      operationId: getByCity
+      parameters:
+        - $ref: "#/components/parameters/EstadoQuery"
+        - name: ciudad
+          in: query
+          required: true
+          description: Nombre de la ciudad
+          schema:
+            type: string
+            example: Guadalajara
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Asentamientos de la ciudad
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementsEnvelope"
+        "400":
+          $ref: "#/components/responses/MissingParam"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/search:
+    get:
+      tags: [Búsqueda]
+      summary: Búsqueda libre
+      description: |
+        Busca asentamientos con múltiples filtros combinables. Se requiere al menos un parámetro.
+
+        El parámetro `q` busca en: nombre del asentamiento, ciudad, municipio y código postal.
+
+        **Tipos de asentamiento comunes:** Colonia, Fraccionamiento, Pueblo, Ejido, Ranchería,
+        Unidad habitacional, Barrio, Zona industrial, Conjunto habitacional.
+
+        **Zonas:** `Urbano`, `Rural`, `Semiurbano`.
+      operationId: search
+      parameters:
+        - name: q
+          in: query
+          description: "Texto libre: busca en asentamiento, ciudad, municipio o CP"
+          schema:
+            type: string
+            example: Polanco
+        - name: estado
+          in: query
+          description: Filtrar por estado (parcial, sin distinción de mayúsculas/acentos)
+          schema:
+            type: string
+            example: Ciudad de México
+        - name: municipio
+          in: query
+          description: Filtrar por municipio
+          schema:
+            type: string
+            example: Miguel Hidalgo
+        - name: tipo
+          in: query
+          description: Tipo exacto de asentamiento
+          schema:
+            type: string
+            example: Colonia
+            enum:
+              - Colonia
+              - Fraccionamiento
+              - Pueblo
+              - Ejido
+              - Ranchería
+              - Unidad habitacional
+              - Barrio
+              - Zona industrial
+              - Conjunto habitacional
+              - Condominio
+        - name: zona
+          in: query
+          description: Zona del asentamiento
+          schema:
+            type: string
+            example: Urbano
+            enum: [Urbano, Rural, Semiurbano]
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Resultados de la búsqueda
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementsEnvelope"
+              example:
+                data:
+                  - codigo_postal: "11510"
+                    asentamiento: Polanco I Sección
+                    tipo_asentamiento: Colonia
+                    municipio: Miguel Hidalgo
+                    estado: Ciudad de México
+                    ciudad: Ciudad de México
+                    zona: Urbano
+                    codigo_estado: "09"
+                    codigo_municipio: "016"
+                    codigo_ciudad: "11"
+                meta:
+                  total: 5
+                  limit: 20
+                  offset: 0
+        "400":
+          $ref: "#/components/responses/MissingParam"
+
+  /v1/admin/reload:
+    post:
+      tags: [Admin]
+      summary: Recargar catálogo
+      description: |
+        Recarga el catálogo de códigos postales desde un archivo **sin reiniciar el servidor**.
+
+        Acepta archivos `.xml` o `.zip` (el ZIP debe contener un archivo `.xml` dentro).
+
+        Si no se envía body, recarga desde la ruta configurada actualmente (`DATA_PATH`).
+
+        ### Flujo de actualización
+        1. Descarga el nuevo ZIP de SEPOMEX
+        2. Extráelo (o deja el ZIP, también se acepta)
+        3. Llama a este endpoint con la ruta del nuevo archivo
+        4. Listo — sin downtime, sin reiniciar
+      operationId: reloadData
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ruta:
+                  type: string
+                  description: Ruta absoluta al archivo .xml o .zip
+                  example: /data/CPdescarga.xml
+            example:
+              ruta: /data/CPdescarga.xml
+      responses:
+        "200":
+          description: Catálogo recargado exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatsEnvelope"
+        "400":
+          $ref: "#/components/responses/MissingParam"
+        "500":
+          description: Error al cargar el archivo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+components:
+
+  schemas:
+
+    Settlement:
+      type: object
+      description: Un asentamiento (colonia, fraccionamiento, pueblo, etc.) asociado a un código postal.
+      properties:
+        codigo_postal:
+          type: string
+          description: Código postal de 5 dígitos
+          example: "06600"
+        asentamiento:
+          type: string
+          description: Nombre del asentamiento
+          example: Juárez
+        tipo_asentamiento:
+          type: string
+          description: Tipo de asentamiento
+          example: Colonia
+        municipio:
+          type: string
+          description: Municipio o delegación
+          example: Cuauhtémoc
+        estado:
+          type: string
+          description: Estado de la República
+          example: Ciudad de México
+        ciudad:
+          type: string
+          description: Ciudad (puede estar vacío en zonas rurales)
+          example: Ciudad de México
+        zona:
+          type: string
+          description: Tipo de zona
+          enum: [Urbano, Rural, Semiurbano]
+          example: Urbano
+        codigo_estado:
+          type: string
+          description: Clave numérica del estado (INEGI)
+          example: "09"
+        codigo_municipio:
+          type: string
+          description: Clave numérica del municipio
+          example: "015"
+        codigo_ciudad:
+          type: string
+          description: Clave numérica de la ciudad
+          example: "06"
+
+    Meta:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: Total de registros que coinciden con la búsqueda
+          example: 433
+        limit:
+          type: integer
+          description: Registros por página solicitados
+          example: 20
+        offset:
+          type: integer
+          description: Desplazamiento desde el inicio
+          example: 0
+
+    Envelope:
+      type: object
+      properties:
+        data:
+          description: Datos de la respuesta
+        meta:
+          $ref: "#/components/schemas/Meta"
+
+    SettlementsEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/Settlement"
+
+    Stats:
+      type: object
+      properties:
+        total_registros:
+          type: integer
+          example: 157813
+        total_estados:
+          type: integer
+          example: 32
+        total_municipios:
+          type: integer
+          example: 2478
+        total_ciudades:
+          type: integer
+          example: 658
+        cargado_en:
+          type: string
+          format: date-time
+        ruta_archivo:
+          type: string
+          example: /data/CPdescarga.xml
+
+    StatsEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/Stats"
+
+    ErrorBody:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Código de error legible por máquina
+          example: NOT_FOUND
+        message:
+          type: string
+          description: Descripción del error en español
+          example: Código postal no encontrado
+
+    ErrorEnvelope:
+      type: object
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+
+  parameters:
+
+    EstadoPath:
+      name: estado
+      in: path
+      required: true
+      description: Nombre del estado (case-insensitive, acentos opcionales)
+      schema:
+        type: string
+        example: Jalisco
+
+    EstadoQuery:
+      name: estado
+      in: query
+      required: true
+      description: Nombre del estado (case-insensitive, acentos opcionales)
+      schema:
+        type: string
+        example: Jalisco
+
+    Limit:
+      name: limit
+      in: query
+      description: Número de registros por página (default 20, máximo 200)
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 200
+        example: 20
+
+    Offset:
+      name: offset
+      in: query
+      description: Número de registros a saltar (para paginación)
+      schema:
+        type: integer
+        default: 0
+        minimum: 0
+        example: 0
+
+  responses:
+
+    NotFound:
+      description: Recurso no encontrado
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: NOT_FOUND
+              message: Código postal no encontrado
+
+    MissingParam:
+      description: Falta un parámetro requerido
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: MISSING_PARAM
+              message: Se requiere el parámetro 'estado'
+
+    InvalidZip:
+      description: Código postal inválido
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: INVALID_ZIP
+              message: El código postal debe tener 5 dígitos

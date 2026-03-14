@@ -1,0 +1,30 @@
+services:
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: apizipcodes:latest
+    container_name: apizipcodes
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      - PORT=8080
+      - HOST=0.0.0.0
+      - TZ=America/Mexico_City
+      # Apunta al XML dentro del volumen /data
+      - DATA_PATH=/data/CPdescarga.xml
+    volumes:
+      # Monta la carpeta local ./data en /data dentro del contenedor.
+      # Para actualizar el catálogo:
+      #   1. Descarga el nuevo CPdescargaxml.zip de SEPOMEX
+      #   2. Extráelo en ./data/
+      #   3. Llama a: POST /v1/admin/reload
+      - ./data:/data:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

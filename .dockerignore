@@ -1,0 +1,19 @@
+# Git
+.git
+.gitignore
+
+# Data files (se montan como volumen, no se hornean en la imagen)
+*.xml
+*.zip
+data/
+
+# Binarios locales
+apizipcodes
+
+# Docs de desarrollo
+README.md
+
+# Herramientas del editor
+.vscode
+.idea
+*.swp
